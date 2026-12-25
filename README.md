@@ -30,6 +30,7 @@ async fn main() {
     // send returns a Result<bool, Error>
     // You need to provide the API endpoint and your API token.
     // The API endpoint is usually "https://send.api.mailtrap.io/" for production.
+    // For accounts hosted in the EU region, use "https://send.api.eu.mailtrap.io/".
     let res = email.send(
         None,
         Some("YOUR_API_TOKEN"),
@@ -67,7 +68,11 @@ async fn main() {
 
     let email = Email::new()
         .from("\"Sender Name\" <sender@example.com>")
+        // `to()` adds a recipient; call it again to add more,
+        // or use `tos()` to add several at once.
         .to("recipient@example.com")
+        .to("\"Second Recipient\" <second@example.com>")
+        .tos(vec!["third@example.com", "fourth@example.com"])
         .cc("cc@example.com")
         .bcc("bcc@example.com")
         .reply_to("reply@example.com")

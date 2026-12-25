@@ -64,7 +64,11 @@
 //!
 //!     let email = Email::new()
 //!         .from("sender@example.com")
+//!         // `to()` adds a recipient; call it again to add more,
+//!         // or use `tos()` to add several at once.
 //!         .to("recipient@example.com")
+//!         .to("\"Second Recipient\" <second@example.com>")
+//!         .tos(vec!["third@example.com", "fourth@example.com"])
 //!         .subject("Advanced Email Test")
 //!         .text("Plain text content")
 //!         .html("<h1>HTML Content</h1>")

@@ -296,10 +296,11 @@ impl Display for Header {
 #[derive(Debug, Serialize, Deserialize, PartialEq)]
 pub struct Email {
     pub from: Address,
-    pub to: Address,
+    pub to: Vec<Address>,
     pub cc: Vec<Address>,
     pub bcc: Vec<Address>,
-    pub reply_to: Address,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reply_to: Option<Address>,
     pub attachments: Vec<Attachment>,
     pub headers: HashMap<String, Header>,
     pub subject: String,
@@ -313,10 +314,10 @@ impl Email {
     pub fn new() -> Self {
         Self {
             from: Address::new(),
-            to: Address::new(),
+            to: Vec::new(),
             cc: Vec::new(),
             bcc: Vec::new(),
-            reply_to: Address::new(),
+            reply_to: None,
             attachments: Vec::new(),
             headers: HashMap::new(),
             subject: String::new(),
@@ -332,9 +333,17 @@ impl Email {
         self
     }
 
-    /// Sets the recipient address.
+    /// Adds multiple recipients.
+    pub fn tos(mut self, tos: Vec<&str>) -> Self {
+        for to in tos {
+            self.to.push(Address::from_str(to).unwrap());
+        }
+        self
+    }
+
+    /// Adds the recipient.
     pub fn to(mut self, to: &str) -> Self {
-        self.to = Address::from_str(to).unwrap();
+        self.to.push(Address::from_str(to).unwrap());
         self
     }
 
@@ -368,7 +377,7 @@ impl Email {
 
     /// Sets the Reply-To address.
     pub fn reply_to(mut self, reply_to: &str) -> Self {
-        self.reply_to = Address::from_str(reply_to).unwrap();
+        self.reply_to = Some(Address::from_str(reply_to).unwrap());
         self
     }
 
@@ -421,7 +430,7 @@ impl Email {
     ///
     /// # Arguments
     ///
-    /// * `url` - Optional base URL of the Mailtrap API (e.g., "https://send.api.mailtrap.io/"). If not provided, the default URL will be used.
+    /// * `url` - Optional base URL of the Mailtrap API (e.g., `"https://send.api.mailtrap.io/"`). If not provided, the default URL will be used.
     /// * `api_key` - Optional API Token for authentication.
     /// * `bearer_token` - Optional Bearer Token for authentication.
     ///
@@ -469,7 +478,7 @@ impl Email {
             return Err(anyhow!("Bearer token is empty"));
         }
 
-        if self.to.email.is_empty() {
+        if self.to.is_empty() || self.to.iter().any(|a| a.email.is_empty()) {
             return Err(anyhow!("To email is empty"));
         }
 
@@ -502,10 +511,17 @@ impl Email {
         };
 
         let status = response.status();
+        let text = response
+            .text()
+            .await
+            .map_err(|e| anyhow!("Failed to read response: {}", e))?;
 
-        let body = match response.json::<EmailResponse>().await {
+        let body: EmailResponse = match serde_json::from_str(&text) {
             Ok(body) => body,
-            Err(e) => return Err(anyhow!("Failed to parse response: {}", e)),
+            Err(_) if !status.is_success() => {
+                return Err(anyhow!("Failed to send email: {} {}", status, text));
+            }
+            Err(e) => return Err(anyhow!("Failed to parse response: {} (body: {})", e, text)),
         };
 
         if !status.is_success() {
@@ -521,7 +537,11 @@ impl Email {
 pub struct EmailResponse {
     /// Indicates if the operation was successful.
     pub success: bool,
-    /// List of error messages, if any.
+    /// IDs of the sent messages (present on success).
+    #[serde(default)]
+    pub message_ids: Vec<String>,
+    /// Error messages (present on failure).
+    #[serde(default)]
     pub errors: Vec<String>,
 }
 
@@ -529,10 +549,11 @@ pub struct EmailResponse {
 #[derive(Debug, Serialize, Deserialize, PartialEq)]
 pub struct BatchEmailRequest {
     pub from: Address,
-    pub to: Address,
+    pub to: Vec<Address>,
     pub cc: Vec<Address>,
     pub bcc: Vec<Address>,
-    pub reply_to: Address,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reply_to: Option<Address>,
     pub subject: String,
     pub html: String,
     pub text: String,
@@ -549,10 +570,10 @@ impl BatchEmailRequest {
     pub fn new() -> Self {
         Self {
             from: Address::new(),
-            to: Address::new(),
+            to: Vec::new(),
             cc: Vec::new(),
             bcc: Vec::new(),
-            reply_to: Address::new(),
+            reply_to: None,
             subject: String::new(),
             html: String::new(),
             text: String::new(),
@@ -571,9 +592,17 @@ impl BatchEmailRequest {
         self
     }
 
-    /// Sets the recipient address for this request.
+    /// Adds multiple recipients for this request.
+    pub fn tos(mut self, tos: Vec<&str>) -> Self {
+        for to in tos {
+            self.to.push(Address::from_str(to).unwrap());
+        }
+        self
+    }
+
+    /// Adds the recipient address for this request.
     pub fn to(mut self, to: &str) -> Self {
-        self.to = Address::from_str(to).unwrap();
+        self.to.push(Address::from_str(to).unwrap());
         self
     }
 
@@ -607,7 +636,7 @@ impl BatchEmailRequest {
 
     /// Sets the Reply-To address.
     pub fn reply_to(mut self, reply_to: &str) -> Self {
-        self.reply_to = Address::from_str(reply_to).unwrap();
+        self.reply_to = Some(Address::from_str(reply_to).unwrap());
         self
     }
 
@@ -705,7 +734,8 @@ impl BatchEmailRequest {
 #[derive(Debug, Serialize, Deserialize, PartialEq)]
 pub struct BatchEmail {
     pub from: Address,
-    pub reply_to: Address,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reply_to: Option<Address>,
     pub subject: String,
     pub html: String,
     pub text: String,
@@ -723,7 +753,7 @@ impl BatchEmail {
     pub fn new() -> Self {
         Self {
             from: Address::new(),
-            reply_to: Address::new(),
+            reply_to: None,
             subject: String::new(),
             html: String::new(),
             text: String::new(),
@@ -745,7 +775,7 @@ impl BatchEmail {
 
     /// Sets the Reply-To address for the batch.
     pub fn reply_to(mut self, reply_to: &str) -> Self {
-        self.reply_to = Address::from_str(reply_to).unwrap();
+        self.reply_to = Some(Address::from_str(reply_to).unwrap());
         self
     }
 
@@ -906,7 +936,7 @@ impl BatchEmail {
             return Err(anyhow!("From email is empty"));
         }
 
-        if self.reply_to.email.is_empty() {
+        if self.reply_to.as_ref().is_some_and(|a| a.email.is_empty()) {
             return Err(anyhow!("Reply-To email is empty"));
         }
 
@@ -934,10 +964,14 @@ impl BatchEmail {
             if request.from.email.is_empty() {
                 return Err(anyhow!("Request from email is empty"));
             }
-            if request.to.email.is_empty() {
+            if request.to.is_empty() || request.to.iter().any(|a| a.email.is_empty()) {
                 return Err(anyhow!("Request to email is empty"));
             }
-            if request.reply_to.email.is_empty() {
+            if request
+                .reply_to
+                .as_ref()
+                .is_some_and(|a| a.email.is_empty())
+            {
                 return Err(anyhow!("Request reply-to email is empty"));
             }
             if request.subject.is_empty() {
@@ -971,10 +1005,17 @@ impl BatchEmail {
         };
 
         let status = response.status();
+        let text = response
+            .text()
+            .await
+            .map_err(|e| anyhow!("Failed to read response: {}", e))?;
 
-        let body = match response.json::<BatchEmailResponse>().await {
+        let body: BatchEmailResponse = match serde_json::from_str(&text) {
             Ok(body) => body,
-            Err(e) => return Err(anyhow!("Failed to parse response: {}", e)),
+            Err(_) if !status.is_success() => {
+                return Err(anyhow!("Failed to send batch email: {} {}", status, text));
+            }
+            Err(e) => return Err(anyhow!("Failed to parse response: {} (body: {})", e, text)),
         };
 
         if !status.is_success() {
@@ -994,8 +1035,10 @@ pub struct BatchEmailInnerResponse {
     /// Indicates if the operation was successful.
     pub success: bool,
     /// List of message IDs.
+    #[serde(default)]
     pub message_ids: Vec<String>,
     /// List of error messages, if any.
+    #[serde(default)]
     pub errors: Vec<String>,
 }
 
@@ -1016,8 +1059,10 @@ pub struct BatchEmailResponse {
     /// Indicates if the overall operation was successful.
     pub success: bool,
     /// List of responses for each email in the batch.
+    #[serde(default)]
     pub responses: Vec<BatchEmailInnerResponse>,
     /// List of global error messages, if any.
+    #[serde(default)]
     pub errors: Vec<String>,
 }
 

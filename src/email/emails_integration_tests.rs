@@ -1,8 +1,8 @@
 #[cfg(test)]
 use crate::email::emails::{
-    Address, Attachment, BatchEmail, BatchEmailInnerResponse, BatchEmailRequest,
-    BatchEmailResponse, ContentType, Disposition, Email, EmailResponse, Header,
+    Address, Attachment, BatchEmail, BatchEmailRequest, ContentType, Disposition, Email, Header,
 };
+use serde_json::json;
 use wiremock::{
     Mock, MockServer, ResponseTemplate,
     matchers::{header, method, path},
@@ -216,20 +216,20 @@ fn header_from_string_with_only_value() {
 fn email_new_with_empty_email() {
     let email = Email::new();
     assert_eq!(email.from.to_string(), "");
-    assert_eq!(email.to.to_string(), "");
+    assert_eq!(email.to.len(), 0);
     assert_eq!(email.cc.len(), 0);
     assert_eq!(email.bcc.len(), 0);
-    assert_eq!(email.reply_to.to_string(), "");
+    assert!(email.reply_to.is_none());
     assert_eq!(email.attachments.len(), 0);
     assert_eq!(email.headers.len(), 0);
     assert_eq!(email.subject, String::new());
     assert_eq!(email.html, String::new());
     let email = Email::new();
     assert_eq!(email.from.to_string(), "");
-    assert_eq!(email.to.to_string(), "");
+    assert_eq!(email.to.len(), 0);
     assert_eq!(email.cc.len(), 0);
     assert_eq!(email.bcc.len(), 0);
-    assert_eq!(email.reply_to.to_string(), "");
+    assert!(email.reply_to.is_none());
     assert_eq!(email.attachments.len(), 0);
     assert_eq!(email.headers.len(), 0);
     assert_eq!(email.subject, String::new());
@@ -245,9 +245,17 @@ fn email_set_from() {
 }
 
 #[test]
+fn email_set_tos() {
+    let email = Email::new().tos(vec!["test@example.com"]);
+    assert_eq!(email.to.len(), 1);
+    assert_eq!(email.to[0].to_string(), "test@example.com");
+}
+
+#[test]
 fn email_set_to() {
     let email = Email::new().to("test@example.com");
-    assert_eq!(email.to.to_string(), "test@example.com");
+    assert_eq!(email.to.len(), 1);
+    assert_eq!(email.to[0].to_string(), "test@example.com");
 }
 
 #[test]
@@ -281,7 +289,7 @@ fn email_set_bcc() {
 #[test]
 fn email_set_reply_to() {
     let email = Email::new().reply_to("test@example.com");
-    assert_eq!(email.reply_to.to_string(), "test@example.com");
+    assert_eq!(email.reply_to.unwrap().to_string(), "test@example.com");
 }
 
 #[test]
@@ -443,10 +451,10 @@ async fn email_send_succeeds_with_200() {
     let mock_server = MockServer::start().await;
     let url = mock_server.uri();
     let email = setup_email();
-    let response_body = EmailResponse {
-        success: true,
-        errors: Vec::new(),
-    };
+    let response_body = json!({
+        "success": true,
+        "message_ids": ["0c7fd939-02cf-11ed-88c2-0a58a9feac02"]
+    });
     let response_template = ResponseTemplate::new(200).set_body_json(response_body);
     Mock::given(method("POST"))
         .and(path("/api/send"))
@@ -466,10 +474,10 @@ async fn email_send_fails_with_400() {
     let url = mock_server.uri();
     let email = setup_email();
     let error_message = "Bad request. Fix errors listed in response before retrying.";
-    let response_body = EmailResponse {
-        success: false,
-        errors: vec![error_message.to_string()],
-    };
+    let response_body = json!({
+        "success": false,
+        "errors": [error_message]
+    });
     let response_template = ResponseTemplate::new(400).set_body_json(response_body);
     Mock::given(method("POST"))
         .and(path("/api/send"))
@@ -492,10 +500,10 @@ async fn email_send_fails_with_401() {
     let url = mock_server.uri();
     let email = setup_email();
     let error_message = "Unauthorized. Make sure you are sending correct credentials with the request before retrying.";
-    let response_body = EmailResponse {
-        success: false,
-        errors: vec![error_message.to_string()],
-    };
+    let response_body = json!({
+        "success": false,
+        "errors": [error_message]
+    });
     let response_template = ResponseTemplate::new(401).set_body_json(response_body);
     Mock::given(method("POST"))
         .and(path("/api/send"))
@@ -518,10 +526,10 @@ async fn email_send_fails_with_403() {
     let url = mock_server.uri();
     let email = setup_email();
     let error_message = "Forbidden. Make sure domain verification process is completed.";
-    let response_body = EmailResponse {
-        success: false,
-        errors: vec![error_message.to_string()],
-    };
+    let response_body = json!({
+        "success": false,
+        "errors": [error_message]
+    });
     let response_template = ResponseTemplate::new(403).set_body_json(response_body);
     Mock::given(method("POST"))
         .and(path("/api/send"))
@@ -544,10 +552,10 @@ async fn email_send_fails_with_500() {
     let url = mock_server.uri();
     let email = setup_email();
     let error_message = "Internal error. Mail was not delivered. Retry later or contact support.";
-    let response_body = EmailResponse {
-        success: false,
-        errors: vec![error_message.to_string()],
-    };
+    let response_body = json!({
+        "success": false,
+        "errors": [error_message]
+    });
     let response_template = ResponseTemplate::new(500).set_body_json(response_body);
     Mock::given(method("POST"))
         .and(path("/api/send"))
@@ -568,7 +576,7 @@ async fn email_send_fails_with_500() {
 fn batch_email_new() {
     let batch_email = BatchEmail::new();
     assert_eq!(batch_email.from.to_string(), "");
-    assert_eq!(batch_email.reply_to.to_string(), "");
+    assert!(batch_email.reply_to.is_none());
     assert_eq!(batch_email.subject, String::new());
     assert_eq!(batch_email.html, String::new());
     assert_eq!(batch_email.text, String::new());
@@ -590,7 +598,10 @@ fn batch_email_set_from() {
 #[test]
 fn batch_email_set_reply_to() {
     let batch_email = BatchEmail::new().reply_to("test@example.com");
-    assert_eq!(batch_email.reply_to.to_string(), "test@example.com");
+    assert_eq!(
+        batch_email.reply_to.unwrap().to_string(),
+        "test@example.com"
+    );
 }
 
 #[test]
@@ -682,10 +693,10 @@ fn batch_email_set_request() {
 fn batch_request_new() {
     let batch_request = BatchEmailRequest::new();
     assert_eq!(batch_request.from.to_string(), "");
-    assert_eq!(batch_request.to.to_string(), "");
+    assert_eq!(batch_request.to.len(), 0);
     assert_eq!(batch_request.cc.len(), 0);
     assert_eq!(batch_request.bcc.len(), 0);
-    assert_eq!(batch_request.reply_to.to_string(), "");
+    assert!(batch_request.reply_to.is_none());
     assert_eq!(batch_request.subject, String::new());
 }
 
@@ -696,9 +707,15 @@ fn batch_request_set_from() {
 }
 
 #[test]
+fn batch_request_set_tos() {
+    let batch_request = BatchEmailRequest::new().tos(vec!["test@example.com"]);
+    assert_eq!(batch_request.to.len(), 1);
+}
+
+#[test]
 fn batch_request_set_to() {
     let batch_request = BatchEmailRequest::new().to("test@example.com");
-    assert_eq!(batch_request.to.to_string(), "test@example.com");
+    assert_eq!(batch_request.to.len(), 1);
 }
 
 #[test]
@@ -728,7 +745,10 @@ fn batch_request_set_bcc() {
 #[test]
 fn batch_request_set_reply_to() {
     let batch_request = BatchEmailRequest::new().reply_to("test@example.com");
-    assert_eq!(batch_request.reply_to.to_string(), "test@example.com");
+    assert_eq!(
+        batch_request.reply_to.unwrap().to_string(),
+        "test@example.com"
+    );
 }
 
 #[test]
@@ -863,16 +883,6 @@ async fn batch_email_send_fails_with_empty_from_email() {
 }
 
 #[tokio::test]
-async fn batch_email_send_fails_with_empty_reply_to_email() {
-    let batch_email = BatchEmail::new().from("test@example.com");
-    let result = batch_email
-        .send(Some("https://example.com"), Some("1234"), None)
-        .await;
-    assert!(result.is_err());
-    assert_eq!(result.unwrap_err().to_string(), "Reply-To email is empty");
-}
-
-#[tokio::test]
 async fn batch_email_send_fails_with_empty_subject() {
     let batch_email = BatchEmail::new()
         .from("test@example.com")
@@ -995,36 +1005,6 @@ async fn batch_email_send_fails_with_empty_request_to_email() {
         .await;
     assert!(result.is_err());
     assert_eq!(result.unwrap_err().to_string(), "Request to email is empty");
-}
-
-#[tokio::test]
-async fn batch_email_send_fails_with_empty_request_reply_to_email() {
-    let batch_email = BatchEmail::new()
-        .from("test@example.com")
-        .reply_to("test@example.com")
-        .subject("test subject")
-        .text("test text")
-        .category("test category")
-        .template_uuid("test template uuid")
-        .requests(vec![
-            BatchEmailRequest::new()
-                .from("test@example.com")
-                .to("test@example.com")
-                .subject("test subject")
-                .text("test text")
-                .html("test html")
-                .category("test category")
-                .template_uuid("test template uuid")
-                .template_variables(vec![("test", "test")]),
-        ]);
-    let result = batch_email
-        .send(Some("https://example.com"), Some("1234"), None)
-        .await;
-    assert!(result.is_err());
-    assert_eq!(
-        result.unwrap_err().to_string(),
-        "Request reply-to email is empty"
-    );
 }
 
 #[tokio::test]
@@ -1167,15 +1147,12 @@ async fn batch_email_send_succeeds_with_200() {
     let mock_server = MockServer::start().await;
     let url = mock_server.uri();
     let batch_email = setup_batch_email();
-    let response_body = BatchEmailResponse {
-        success: true,
-        responses: vec![BatchEmailInnerResponse {
-            success: true,
-            message_ids: vec!["test templae uuid".to_string()],
-            errors: Vec::new(),
-        }],
-        errors: Vec::new(),
-    };
+    let response_body = json!({
+        "success": true,
+        "responses": [
+            { "success": true, "message_ids": ["test template uuid"] }
+        ]
+    });
     let response_template = ResponseTemplate::new(200).set_body_json(response_body);
     Mock::given(method("POST"))
         .and(path("/api/batch"))
@@ -1196,11 +1173,10 @@ async fn batch_email_send_fails_with_400() {
     let mock_server = MockServer::start().await;
     let url = mock_server.uri();
     let batch_email = setup_batch_email();
-    let response_body = BatchEmailResponse {
-        success: false,
-        responses: Vec::new(),
-        errors: vec!["test error".to_string()],
-    };
+    let response_body = json!({
+        "success": false,
+        "errors": ["test error"]
+    });
     let response_template = ResponseTemplate::new(400).set_body_json(response_body);
     Mock::given(method("POST"))
         .and(path("/api/batch"))
@@ -1224,11 +1200,10 @@ async fn batch_email_send_fails_with_401() {
     let mock_server = MockServer::start().await;
     let url = mock_server.uri();
     let batch_email = setup_batch_email();
-    let response_body = BatchEmailResponse {
-        success: false,
-        responses: Vec::new(),
-        errors: vec!["test error".to_string()],
-    };
+    let response_body = json!({
+        "success": false,
+        "errors": ["test error"]
+    });
     let response_template = ResponseTemplate::new(401).set_body_json(response_body);
     Mock::given(method("POST"))
         .and(path("/api/batch"))
@@ -1252,11 +1227,10 @@ async fn batch_email_send_fails_with_500() {
     let mock_server = MockServer::start().await;
     let url = mock_server.uri();
     let batch_email = setup_batch_email();
-    let response_body = BatchEmailResponse {
-        success: false,
-        responses: Vec::new(),
-        errors: vec!["test error".to_string()],
-    };
+    let response_body = json!({
+        "success": false,
+        "errors": ["test error"]
+    });
     let response_template = ResponseTemplate::new(500).set_body_json(response_body);
     Mock::given(method("POST"))
         .and(path("/api/batch"))
